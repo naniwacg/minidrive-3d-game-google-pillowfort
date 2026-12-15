@@ -1,0 +1,858 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="pillowfort:mobile-ready">
+  <title>レトロミニドライブ — エレメカ・クラシック</title>
+  <script src="https://www.gstatic.com/pillowfort/storage/v1.js" crossorigin="anonymous"></script><script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
+      "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
+    }
+  }
+  </script>
+  <style>
+    @font-face {
+      font-family: 'RetroMono';
+      src: url('assets/fonts/SpaceMono-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --cab-orange: #e86a24;
+      --cab-yellow: #f6c445;
+      --cab-cream: #fff3d1;
+      --cab-brown: #361c0e;
+      --cab-chrome: #d8dee6;
+      --lamp-green: #52e37d;
+      --lamp-amber: #ffb833;
+      --lamp-red: #ff3b30;
+      --font-jp: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", "Noto Sans JP", sans-serif;
+      --font-num: 'RetroMono', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #1a0f08;
+      font-family: var(--font-jp);
+      color: var(--cab-cream);
+    }
+
+    #game-container {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Overlay root */
+    #ui-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    }
+
+    #ui-layer.hidden {
+      display: none;
+    }
+
+    /* Top Cabinet Marquee Strip */
+    .top-bar {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding-left: 44px; /* Breathing room for host top-left button on mobile */
+    }
+
+    .marquee-plate {
+      background: linear-gradient(180deg, #4b2511 0%, #2b1307 100%);
+      border: 2px solid var(--cab-yellow);
+      border-radius: 10px;
+      padding: 6px 14px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 240, 190, 0.35);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .district-tag {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 15px;
+      color: var(--cab-cream);
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+    }
+
+    .weather-lamp {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(20, 10, 4, 0.72);
+      border: 1.5px solid rgba(255, 210, 120, 0.55);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .lamp-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--lamp-amber);
+      box-shadow: 0 0 8px var(--lamp-amber);
+    }
+
+    .lamp-dot.rain {
+      background: #55c8ff;
+      box-shadow: 0 0 8px #55c8ff;
+    }
+
+    .lamp-dot.dusk {
+      background: #ff6e3a;
+      box-shadow: 0 0 8px #ff6e3a;
+    }
+
+    .progress-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 170px;
+    }
+
+    .progress-track {
+      position: relative;
+      width: 110px;
+      height: 10px;
+      background: #1b0c05;
+      border: 1.5px solid #c99748;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #f6c445, #ff7a29);
+      transition: width 0.1s linear;
+    }
+
+    .mono-num {
+      font-family: var(--font-num);
+      letter-spacing: 0.03em;
+    }
+
+    .top-right-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .cab-icon-btn {
+      min-width: 44px;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 2px solid var(--cab-yellow);
+      background: linear-gradient(180deg, #5d2d14 0%, #321608 100%);
+      color: var(--cab-cream);
+      font-family: var(--font-jp);
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
+      transition: transform 0.08s ease, filter 0.12s ease;
+    }
+
+    .cab-icon-btn:active {
+      transform: translateY(1px);
+    }
+
+    /* Weather Toast */
+    #weather-banner {
+      position: absolute;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      padding: 6px 18px;
+      border-radius: 999px;
+      background: rgba(45, 20, 8, 0.92);
+      border: 2px solid var(--cab-yellow);
+      color: var(--cab-cream);
+      font-weight: 800;
+      font-size: 15px;
+      opacity: 0;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      white-space: nowrap;
+    }
+
+    #weather-banner.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Off-lane Red Vignette & Warning Indicator */
+    #damage-vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(circle at center, rgba(255, 42, 24, 0) 48%, rgba(255, 36, 18, 0.52) 100%);
+      transition: opacity 0.1s ease;
+      z-index: 5;
+    }
+
+    #damage-vignette.active {
+      opacity: 1;
+      animation: pulseWarn 0.22s infinite alternate;
+    }
+
+    #offlane-warning {
+      position: absolute;
+      top: 102px;
+      left: 50%;
+      transform: translateX(-50%) scale(0.92);
+      padding: 5px 16px;
+      border-radius: 999px;
+      background: rgba(165, 22, 12, 0.92);
+      border: 2px solid #ffd56b;
+      color: #fff6de;
+      font-weight: 900;
+      font-size: 14px;
+      letter-spacing: 0.08em;
+      opacity: 0;
+      transition: opacity 0.12s ease, transform 0.12s ease;
+      box-shadow: 0 4px 16px rgba(255, 45, 20, 0.55);
+      white-space: nowrap;
+    }
+
+    #offlane-warning.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+
+    /* Bottom Diegetic Cabinet Dashboard HUD */
+    .dashboard-hud {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .steer-touch-group {
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .touch-steer-btn {
+      width: 58px;
+      height: 54px;
+      border-radius: 12px;
+      border: 2.5px solid #f4c653;
+      background: linear-gradient(180deg, rgba(232, 106, 36, 0.92) 0%, rgba(164, 58, 14, 0.95) 100%);
+      color: #fff6de;
+      font-size: 20px;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 0 4px 0 #6b2206, 0 6px 14px rgba(0, 0, 0, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .touch-steer-btn.active,
+    .touch-steer-btn:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #6b2206;
+      filter: brightness(1.15);
+    }
+
+    .gauge-cluster {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: linear-gradient(180deg, #3c1e0e 0%, #1e0d05 100%);
+      border: 2.5px solid #d9a44b;
+      border-radius: 14px;
+      padding: 8px 14px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 232, 175, 0.3);
+    }
+
+    /* Analog Speedometer Dial */
+    .speed-dial {
+      position: relative;
+      width: 74px;
+      height: 54px;
+      background: radial-gradient(circle at 50% 82%, #2c160b 0%, #160903 75%);
+      border: 2px solid #c99748;
+      border-radius: 42px 42px 8px 8px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .dial-ticks {
+      position: absolute;
+      inset: 4px;
+      border-top: 3px dashed rgba(255, 224, 150, 0.55);
+      border-radius: 40px 40px 0 0;
+    }
+
+    .dial-needle {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      width: 3px;
+      height: 30px;
+      background: #ff4526;
+      transform-origin: bottom center;
+      transform: translateX(-50%) rotate(-70deg);
+      border-radius: 2px;
+      box-shadow: 0 0 6px rgba(255, 69, 38, 0.8);
+      transition: transform 0.06s linear;
+    }
+
+    .dial-hub {
+      position: absolute;
+      bottom: 4px;
+      left: 50%;
+      width: 10px;
+      height: 10px;
+      transform: translateX(-50%);
+      border-radius: 50%;
+      background: #e2c07a;
+    }
+
+    .dial-val {
+      position: absolute;
+      bottom: 14px;
+      width: 100%;
+      text-align: center;
+      font-family: var(--font-num);
+      font-size: 11px;
+      color: var(--cab-cream);
+      text-shadow: 0 1px 2px #000;
+    }
+
+    /* Mechanical Counter Boxes */
+    .meter-box {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 78px;
+    }
+
+    .meter-label {
+      font-size: 11px;
+      font-weight: 800;
+      color: #f6c445;
+      letter-spacing: 0.06em;
+    }
+
+    .meter-value {
+      font-family: var(--font-num);
+      font-size: 20px;
+      line-height: 1.1;
+      color: #fff6dc;
+      background: #140803;
+      border: 1.5px solid #8a5e27;
+      border-radius: 6px;
+      padding: 2px 7px;
+      text-align: right;
+    }
+
+    .meter-value.warn {
+      color: #ff5640;
+      border-color: #ff5640;
+      animation: pulseWarn 0.45s infinite alternate;
+    }
+
+    /* Fuel Gauge */
+    .fuel-box {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 126px;
+    }
+
+    .fuel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: #f6c445;
+    }
+
+    .fuel-bar-bg {
+      height: 16px;
+      background: #130703;
+      border: 1.5px solid #9d6f30;
+      border-radius: 6px;
+      overflow: hidden;
+      padding: 2px;
+    }
+
+    .fuel-bar-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: 3px;
+      background: linear-gradient(90deg, #ff4526 0%, #f6c445 38%, #54e07c 100%);
+      transition: width 0.08s linear;
+    }
+
+    .fuel-bar-fill.low {
+      background: linear-gradient(90deg, #ff2a1a, #ff7043);
+      animation: pulseWarn 0.35s infinite alternate;
+    }
+
+    /* Tactile Turbo Pedal Button */
+    .turbo-btn {
+      pointer-events: auto;
+      min-width: 112px;
+      height: 58px;
+      padding: 6px 14px;
+      border-radius: 12px;
+      border: 3px solid #ffe08a;
+      background: linear-gradient(180deg, #ff8a24 0%, #cc3d12 100%);
+      color: #fff9e6;
+      font-family: var(--font-jp);
+      font-weight: 900;
+      font-size: 15px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      box-shadow: 0 5px 0 #701a05, 0 8px 18px rgba(0, 0, 0, 0.55);
+      transition: transform 0.06s ease, box-shadow 0.06s ease, filter 0.1s ease;
+    }
+
+    .turbo-btn .sub {
+      font-size: 10px;
+      font-weight: 700;
+      color: #ffe9b3;
+      letter-spacing: 0.05em;
+    }
+
+    .turbo-btn.active,
+    .turbo-btn:active {
+      transform: translateY(4px);
+      box-shadow: 0 1px 0 #701a05, 0 0 22px rgba(255, 165, 45, 0.85);
+      filter: brightness(1.18);
+    }
+
+    /* Fullscreen Retro Cabinet Overlays (Title & Result) */
+    .overlay-backdrop {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: radial-gradient(circle at center, rgba(35, 14, 5, 0.42) 0%, rgba(18, 7, 2, 0.72) 100%);
+      pointer-events: auto;
+      z-index: 20;
+      transition: opacity 0.25s ease;
+    }
+
+    .overlay-backdrop.hidden {
+      display: none;
+    }
+
+    .retro-panel {
+      width: min(460px, 94vw);
+      background: linear-gradient(180deg, #f6c445 0%, #e87a24 100%);
+      border-radius: 18px;
+      padding: 6px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7), 0 0 36px rgba(255, 168, 52, 0.3);
+    }
+
+    .retro-panel-inner {
+      background: linear-gradient(180deg, #3c1b0c 0%, #220e05 100%);
+      border-radius: 13px;
+      border: 2px solid rgba(255, 240, 195, 0.35);
+      padding: 22px 24px;
+      text-align: center;
+      color: var(--cab-cream);
+    }
+
+    .badge-1958 {
+      display: inline-block;
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: rgba(246, 196, 69, 0.18);
+      border: 1.5px solid var(--cab-yellow);
+      color: var(--cab-yellow);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      margin-bottom: 8px;
+    }
+
+    .game-title {
+      margin: 0;
+      font-size: clamp(28px, 5vw, 40px);
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      color: #ffe699;
+      text-shadow: 0 3px 0 #9b350c, 0 6px 14px rgba(0, 0, 0, 0.75);
+    }
+
+    .game-subtitle {
+      margin: 6px 0 16px;
+      font-size: 14px;
+      color: #f3d7a8;
+      line-height: 1.55;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 18px;
+      text-align: left;
+    }
+
+    .control-chip {
+      background: rgba(255, 232, 180, 0.08);
+      border: 1px solid rgba(246, 196, 69, 0.35);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .control-chip strong {
+      display: block;
+      color: var(--cab-yellow);
+      font-size: 13px;
+      margin-bottom: 2px;
+    }
+
+    .cta-btn {
+      width: 100%;
+      min-height: 52px;
+      border-radius: 12px;
+      border: 2.5px solid #fff0b8;
+      background: linear-gradient(180deg, #ff992e 0%, #d94814 100%);
+      color: #fffaf0;
+      font-family: var(--font-jp);
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 0.1em;
+      cursor: pointer;
+      box-shadow: 0 5px 0 #7a2106, 0 10px 20px rgba(0, 0, 0, 0.55);
+      transition: transform 0.08s ease, filter 0.12s ease;
+    }
+
+    .cta-btn:hover {
+      filter: brightness(1.08);
+    }
+
+    .cta-btn:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 #7a2106;
+    }
+
+    .result-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 14px 0 18px;
+    }
+
+    .stat-card {
+      background: rgba(20, 8, 3, 0.65);
+      border: 1.5px solid rgba(246, 196, 69, 0.38);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+
+    .stat-card .k {
+      font-size: 11px;
+      color: #f6c445;
+      font-weight: 700;
+    }
+
+    .stat-card .v {
+      font-family: var(--font-num);
+      font-size: 20px;
+      color: #fff6dc;
+      margin-top: 2px;
+    }
+
+    .stat-card.primary {
+      grid-column: 1 / -1;
+      background: linear-gradient(180deg, rgba(84, 38, 14, 0.85) 0%, rgba(34, 14, 5, 0.9) 100%);
+      border: 2px solid var(--cab-yellow);
+      padding: 10px 14px;
+      box-shadow: inset 0 1px 0 rgba(255, 240, 190, 0.25), 0 0 14px rgba(246, 196, 69, 0.2);
+    }
+
+    .stat-card.primary .k {
+      font-size: 13px;
+      letter-spacing: 0.08em;
+    }
+
+    .stat-card.primary .v {
+      font-size: 32px;
+      color: #ffe699;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+    }
+
+    .high-score-line {
+      margin-top: 12px;
+      font-size: 13px;
+      color: #f3cc7a;
+      font-weight: 700;
+    }
+
+    @keyframes pulseWarn {
+      from { filter: brightness(1); }
+      to { filter: brightness(1.45); }
+    }
+
+    /* Compact responsive adjustments for narrow / landscape phones */
+    @media (max-width: 860px) {
+      .marquee-plate {
+        padding: 4px 10px;
+        gap: 8px;
+      }
+      .district-tag {
+        font-size: 13px;
+      }
+      .gauge-cluster {
+        gap: 8px;
+        padding: 6px 10px;
+      }
+      .speed-dial {
+        width: 62px;
+        height: 46px;
+      }
+      .dial-needle {
+        height: 24px;
+      }
+      .meter-value {
+        font-size: 16px;
+      }
+      .fuel-box {
+        min-width: 96px;
+      }
+      .turbo-btn {
+        min-width: 94px;
+        height: 52px;
+        font-size: 14px;
+      }
+      .touch-steer-btn {
+        width: 50px;
+        height: 48px;
+      }
+    }
+
+    @media (max-height: 450px) {
+      .retro-panel-inner {
+        padding: 12px 16px;
+      }
+      .game-subtitle {
+        margin: 4px 0 10px;
+        font-size: 12px;
+      }
+      .controls-grid {
+        margin-bottom: 10px;
+      }
+      .cta-btn {
+        min-height: 44px;
+        font-size: 17px;
+      }
+      .result-stats {
+        margin: 8px 0 10px;
+        gap: 6px;
+      }
+      .stat-card.primary {
+        padding: 6px 10px;
+      }
+      .stat-card.primary .v {
+        font-size: 24px;
+      }
+      .high-score-line {
+        margin-top: 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+    <div id="damage-vignette" aria-hidden="true"></div>
+
+    <div id="ui-layer">
+      <!-- Top Marquee Info -->
+      <div class="top-bar">
+        <div class="marquee-plate">
+          <div class="district-tag">
+            <span>街並みコース</span>
+            <span id="hud-district">商店街通り</span>
+          </div>
+          <div class="weather-lamp">
+            <span id="hud-weather-dot" class="lamp-dot"></span>
+            <span id="hud-weather">晴れ</span>
+          </div>
+          <div class="progress-wrap">
+            <div class="progress-track">
+              <div id="hud-progress-fill" class="progress-fill"></div>
+            </div>
+            <span id="hud-distance" class="mono-num" style="font-size:13px;">0 / 1200m</span>
+          </div>
+        </div>
+
+        <div class="top-right-controls">
+          <button id="btn-mute" class="cab-icon-btn" type="button" aria-label="音声切替">音ON</button>
+        </div>
+      </div>
+
+      <!-- Weather Change Banner -->
+      <div id="weather-banner">天候変化：雨</div>
+      <div id="offlane-warning">コースアウト！ 車線に戻れ！</div>
+
+      <!-- Bottom Physical-Style Dashboard HUD -->
+      <div class="dashboard-hud">
+        <div class="steer-touch-group" aria-label="ハンドル操作">
+          <button id="btn-left" class="touch-steer-btn" type="button" aria-label="左へハンドル">◀</button>
+          <button id="btn-right" class="touch-steer-btn" type="button" aria-label="右へハンドル">▶</button>
+        </div>
+
+        <div class="gauge-cluster">
+          <div class="speed-dial" aria-label="スピードメーター">
+            <div class="dial-ticks"></div>
+            <div id="hud-needle" class="dial-needle"></div>
+            <div class="dial-hub"></div>
+            <div id="hud-speed" class="dial-val">0</div>
+          </div>
+
+          <div class="meter-box">
+            <div class="meter-label">残り時間</div>
+            <div id="hud-time" class="meter-value">65.0</div>
+          </div>
+
+          <div class="fuel-box">
+            <div class="fuel-header">
+              <span>車体耐久</span>
+              <span id="hud-health-pct" class="mono-num">100%</span>
+            </div>
+            <div class="fuel-bar-bg">
+              <div id="hud-health-fill" class="fuel-bar-fill"></div>
+            </div>
+          </div>
+
+          <div class="fuel-box">
+            <div class="fuel-header">
+              <span>燃料ゲージ</span>
+              <span id="hud-fuel-pct" class="mono-num">100%</span>
+            </div>
+            <div class="fuel-bar-bg">
+              <div id="hud-fuel-fill" class="fuel-bar-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-turbo" class="turbo-btn" type="button" aria-label="ターボペダル">
+          <span>ターボ</span>
+          <span class="sub" id="turbo-hint">SPACE / 長押し</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Title Screen Overlay -->
+    <div id="overlay-title" class="overlay-backdrop">
+      <div class="retro-panel">
+        <div class="retro-panel-inner">
+          <div class="badge-1958">1958 エレメカ風ドライブ</div>
+          <h1 class="game-title">レトロミニドライブ</h1>
+          <p class="game-subtitle">
+            なつかしいミニチュアの街並みを駆け抜けろ！<br>
+            交差する2つのレーンからはみ出さずに、燃料切れに注意して目的地を目指そう。
+          </p>
+          <div class="controls-grid">
+            <div class="control-chip">
+              <strong>ハンドル操作</strong>
+              <span id="title-steer-hint">← → / A D キー</span>
+            </div>
+            <div class="control-chip">
+              <strong>ターボペダル</strong>
+              <span id="title-turbo-hint">SPACE / ↑ / W（燃料消費）</span>
+            </div>
+          </div>
+          <button id="btn-start" class="cta-btn" type="button">ドライブ開始</button>
+          <div id="title-best-dist" class="high-score-line">最長走行距離：0m</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over / Goal Clear Overlay -->
+    <div id="overlay-result" class="overlay-backdrop hidden">
+      <div class="retro-panel">
+        <div class="retro-panel-inner">
+          <div id="result-badge" class="badge-1958">走行結果</div>
+          <h2 id="result-title" class="game-title" style="font-size:32px;">目的地到着！</h2>
+          <p id="result-desc" class="game-subtitle">ミニチュアの街並みを見事完走しました！</p>
+          <div class="result-stats">
+            <div class="stat-card primary">
+              <div class="k">走行距離</div>
+              <div id="res-dist" class="v">0m</div>
+            </div>
+            <div class="stat-card">
+              <div class="k">残り燃料</div>
+              <div id="res-fuel" class="v">0%</div>
+            </div>
+            <div class="stat-card">
+              <div class="k">残り時間</div>
+              <div id="res-time" class="v">0.0s</div>
+            </div>
+          </div>
+          <button id="btn-retry" class="cta-btn" type="button">もういちど走る</button>
+          <div id="result-best-dist" class="high-score-line">最長走行距離：0m</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="dist/bundle.js"></script>
+</body>
+</html>
